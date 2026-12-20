@@ -450,7 +450,12 @@ export default function DocumentUpload({
               </div>
             </>
           ) : (
-            <div className="text-muted-foreground flex items-center justify-center space-x-2 text-sm">
+            <div
+              className="text-muted-foreground flex items-center justify-center space-x-2 text-sm"
+              role="status"
+              aria-live="polite"
+              aria-label="Upload in progress"
+            >
               <div className="h-4 w-4 animate-spin rounded-full border-b-2 border-blue-600" />
               <span>Uploading...</span>
             </div>

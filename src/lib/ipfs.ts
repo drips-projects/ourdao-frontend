@@ -300,14 +300,23 @@ export async function uploadToIPFS(
     return new Promise((resolve, reject) => {
       const xhr = new XMLHttpRequest()
 
-      xhr.upload.addEventListener('progress', (e) => {
+      // Event handlers that can be cleaned up
+      const progressHandler = (e: ProgressEvent) => {
         if (e.lengthComputable) {
           const progress = Math.round((e.loaded / e.total) * 100)
           onProgress(progress)
         }
-      })
+      }
 
-      xhr.addEventListener('load', () => {
+      const cleanup = () => {
+        xhr.upload.removeEventListener('progress', progressHandler)
+        xhr.removeEventListener('load', loadHandler)
+        xhr.removeEventListener('error', errorHandler)
+        xhr.removeEventListener('abort', abortHandler)
+      }
+
+      const loadHandler = () => {
+        cleanup()
         if (xhr.status >= 200 && xhr.status < 300) {
           try {
             const { hash } = JSON.parse(xhr.responseText) as { hash: string }
@@ -327,15 +336,22 @@ export async function uploadToIPFS(
             reject(new Error(`Document upload failed (${xhr.status})`))
           }
         }
-      })
+      }
 
-      xhr.addEventListener('error', () => {
+      const errorHandler = () => {
+        cleanup()
         reject(new Error('Network error during upload'))
-      })
+      }
 
-      xhr.addEventListener('abort', () => {
+      const abortHandler = () => {
+        cleanup()
         reject(new Error('Upload was aborted'))
-      })
+      }
+
+      xhr.upload.addEventListener('progress', progressHandler)
+      xhr.addEventListener('load', loadHandler)
+      xhr.addEventListener('error', errorHandler)
+      xhr.addEventListener('abort', abortHandler)
 
       xhr.open('POST', '/api/documents')
       Object.entries(headers).forEach(([key, value]) => {
@@ -534,19 +550,24 @@ export async function uploadMultipleDocuments(
 
   const results: DocumentMetadata[] = []
 
+  // Calculate total size for weighted progress
+  const totalBytes = files.reduce((sum, file) => sum + file.size, 0)
+  let uploadedBytes = 0
+
   for (let i = 0; i < files.length; i++) {
     const file = files[i]
     
-    // Calculate progress for this file within the overall batch
+    // Calculate progress weighted by file size
     const fileProgressCallback = onProgress
       ? (fileProgress: number) => {
-          const baseProgress = (i / files.length) * 100
-          const fileContribution = fileProgress / files.length
-          onProgress(Math.round(baseProgress + fileContribution))
+          const currentFileBytes = (file.size * fileProgress) / 100
+          const totalProgress = ((uploadedBytes + currentFileBytes) / totalBytes) * 100
+          onProgress(Math.round(totalProgress))
         }
       : undefined
 
     const uploadResult = await uploadToIPFS(file, encrypt, password, wallet, fileProgressCallback)
+    uploadedBytes += file.size
     const metadata = createDocumentMetadata(file, uploadResult.hash, encrypt, actualPermissions)
     results.push(metadata)
   }
